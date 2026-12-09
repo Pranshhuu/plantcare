@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="PlantCare — a botanical plant care reminder studio." />
+  <meta name="theme-color" content="#163D2A" />
+  <title>PlantCare — Your Botanical Care Studio</title>
+
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23163D2A'/%3E%3Cpath d='M25 6.5C14.8 6.5 8 12.3 8 20.6c0 1.7.3 3.3.9 4.9 9.9 0 16.1-6.6 16.1-16.4V6.5z' fill='%23A8C3A0'/%3E%3C/svg%3E" />
+
+  <!-- Fonts (falls back to Georgia / system sans-serif when offline) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+
+<body>
+  <div class="app" id="app">
+
+    <!-- =====================================================
+         SIDEBAR
+         ===================================================== -->
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <svg class="sidebar__leaf" viewBox="0 0 200 200" aria-hidden="true">
+        <path d="M170 20C90 20 30 70 30 150c0 10 1.5 20 4 28 82 0 136-60 136-140V20z" fill="currentColor" />
+      </svg>
+
+      <div class="sidebar__brand">
+        <a href="#dashboard" class="brand" aria-label="PlantCare home">
+          <span class="brand__mark">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M25 6.5C14.8 6.5 8 12.3 8 20.6c0 1.7.3 3.3.9 4.9 9.9 0 16.1-6.6 16.1-16.4V6.5z" fill="#E5EEDF" />
+              <path d="M9.5 24.5C12.8 19 17 14.6 22.5 10.5" stroke="#347A50" stroke-width="1.8" fill="none" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="brand__text">
+            <span class="brand__name">PlantCare</span>
+            <span class="brand__tag">Botanical care studio</span>
+          </span>
+        </a>
+        <button class="icon-btn icon-btn--on-dark sidebar__close" id="sidebarClose" type="button" aria-label="Close menu">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <nav class="sidebar__nav">
+        <p class="nav-section">Overview</p>
+        <a href="#dashboard" class="nav-link is-active" data-nav="dashboard" title="Dashboard">
+          <i data-lucide="layout-dashboard"></i>
+          <span class="nav-label">Dashboard</span>
+        </a>
+        <a href="#plants" class="nav-link" data-nav="plants" title="My Plants">
+          <i data-lucide="sprout"></i>
+          <span class="nav-label">My Plants</span>
+          <span class="nav-count" id="navPlantCount">0</span>
+        </a>
+
+        <p class="nav-section">Care</p>
+        <a href="#scheduler" class="nav-link" data-nav="scheduler" title="Care Scheduler">
+          <i data-lucide="calendar-clock"></i>
+          <span class="nav-label">Care Scheduler</span>
+        </a>
+        <a href="#reminders" class="nav-link" data-nav="reminders" title="Reminders">
+          <i data-lucide="bell-ring"></i>
+          <span class="nav-label">Reminders</span>
+          <span class="nav-badge" id="navReminderBadge" hidden>0</span>
+        </a>
+        <a href="#history" class="nav-link" data-nav="history" title="Care History">
+          <i data-lucide="history"></i>
+          <span class="nav-label">Care History</span>
+        </a>
+
+        <p class="nav-section">Account</p>
+        <a href="#notifications" class="nav-link" data-nav="notifications" title="Notifications">
+          <i data-lucide="bell"></i>
+          <span class="nav-label">Notifications</span>
+          <span class="nav-badge nav-badge--soft" id="navNotifBadge" hidden>0</span>
+        </a>
+        <a href="#profile" class="nav-link" data-nav="profile" title="Profile">
+          <i data-lucide="user-round"></i>
+          <span class="nav-label">Profile</span>
+        </a>
+      </nav>
+
+      <div class="sidebar__footer">
+        <div class="tip-card">
+          <p class="tip-card__head"><i data-lucide="sparkles"></i> Care tip</p>
+          <p class="tip-card__text" id="careTip">Most houseplants prefer to dry slightly between waterings — check the top inch of soil first.</p>
+        </div>
+
+        <div class="sidebar-user">
+          <span class="avatar avatar--sage" id="sidebarAvatar">—</span>
+          <div class="sidebar-user__info">
+            <p class="sidebar-user__name" id="sidebarUserName">Loading…</p>
+            <p class="sidebar-user__email" id="sidebarUserEmail"></p>
+          </div>
+          <button class="icon-btn icon-btn--on-dark" id="logoutBtn" type="button" title="Log out" aria-label="Log out">
+            <i data-lucide="log-out"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- =====================================================
+         MAIN AREA
+         ===================================================== -->
+    <div class="main">
+
+      <!-- Top bar -->
+      <header class="topbar" id="topbar">
+        <button class="icon-btn topbar__menu" id="menuToggle" type="button" aria-label="Open menu">
+          <i data-lucide="menu"></i>
+        </button>
+
+        <div class="topbar__title">
+          <p class="topbar__eyebrow" id="pageEyebrow">Overview</p>
+          <h2 class="topbar__heading" id="pageTitle">Dashboard</h2>
+        </div>
+
+        <div class="topbar__search">
+          <i data-lucide="search"></i>
+          <input type="search" id="globalSearch" placeholder="Search your plants…" autocomplete="off" aria-label="Search plants" />
+          <kbd>/</kbd>
+          <div class="search-results" id="searchResults" hidden></div>
+        </div>
+
+        <div class="topbar__actions">
+          <button class="icon-btn notif-trigger" id="notifToggle" type="button" aria-label="Notifications" aria-expanded="false">
+            <i data-lucide="bell"></i>
+            <span class="notif-dot" id="notifDot" hidden></span>
+          </button>
+
+          <button class="btn btn--primary btn--sm" type="button" data-action="add-plant">
+            <i data-lucide="plus"></i><span>Add plant</span>
+          </button>
+
+          <a href="#profile" class="avatar avatar--forest topbar__avatar" id="topbarAvatar" aria-label="Your profile">—</a>
+
+          <!-- Notification dropdown -->
+          <div class="notif-panel" id="notifPanel" hidden>
+            <div class="notif-panel__head">
+              <h4>Notifications</h4>
+              <button class="link-btn" id="panelMarkRead" type="button">Mark all read</button>
+            </div>
+            <ul class="notif-panel__list" id="notifPanelList"></ul>
+            <a href="#notifications" class="notif-panel__foot">View all notifications <i data-lucide="arrow-right"></i></a>
+          </div>
+        </div>
+      </header>
+
+      <main class="content" id="content">
+
+        <!-- =================================================
+             PAGE: DASHBOARD
+             ================================================= -->
+        <section class="page is-active" id="page-dashboard" data-page="dashboard">
+
+          <!-- Hero -->
+          <div class="hero">
+            <div class="hero__content">
+              <p class="hero__date"><i data-lucide="calendar"></i><span id="heroDate">Today</span></p>
+              <h1 class="hero__title"><span id="greetingText">Welcome back</span>,<br /><em id="userFirstName"></em></h1>
+              <p class="hero__summary" id="heroSummary">Your garden is waiting. Here's what needs a little love today.</p>
+              <div class="hero__actions">
+                <button class="btn btn--light" type="button" data-action="add-plant"><i data-lucide="plus"></i>Add a plant</button>
+                <button class="btn btn--glass" type="button" data-action="add-schedule"><i data-lucide="calendar-plus"></i>Schedule care</button>
+                <a href="#reminders" class="btn btn--glass"><i data-lucide="bell-ring"></i>View reminders</a>
+              </div>
+            </div>
+
+            <div class="hero__aside">
+              <div class="ring-card">
+                <div class="ring">
+                  <svg viewBox="0 0 120 120" aria-hidden="true">
+                    <circle class="ring__track" cx="60" cy="60" r="52" />
+                    <circle class="ring__value" id="todayRing" cx="60" cy="60" r="52" />
+                  </svg>
+                  <div class="ring__label">
+                    <span class="ring__value-text" id="todayRingValue">0%</span>
+                    <span class="ring__caption">Today</span>
+                  </div>
+                </div>
+                <div class="ring-card__copy">
+                  <p class="ring-card__title" id="todayRingTitle">0 of 0 tasks done</p>
+                  <p class="ring-card__text">Today's care progress</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Statistics -->
+          <div class="stats-grid">
+            <article class="stat-card">
+              <span class="stat-card__icon stat-card__icon--forest"><i data-lucide="sprout"></i></span>
+              <p class="stat-card__label">Total plants</p>
+              <p class="stat-card__value" id="statPlants">0</p>
+              <p class="stat-card__meta" id="statPlantsMeta">in your collection</p>
+            </article>
+            <article class="stat-card">
+              <span class="stat-card__icon stat-card__icon--water"><i data-lucide="droplets"></i></span>
+              <p class="stat-card__label">Watering due</p>
+              <p class="stat-card__value" id="statWatering">0</p>
+              <p class="stat-card__meta" id="statWateringMeta">due today</p>
+            </article>
+            <article class="stat-card">
+              <span class="stat-card__icon stat-card__icon--sage"><i data-lucide="calendar-clock"></i></span>
+              <p class="stat-card__label">Upcoming</p>
+              <p class="stat-card__value" id="statUpcoming">0</p>
+              <p class="stat-card__meta" id="statUpcomingMeta">in the next 7 days</p>
+            </article>
+            <article class="stat-card" id="statOverdueCard">
+              <span class="stat-card__icon stat-card__icon--danger"><i data-lucide="triangle-alert"></i></span>
+              <p class="stat-card__label">Overdue</p>
+              <p class="stat-card__value" id="statOverdue">0</p>
+              <p class="stat-card__meta" id="statOverdueMeta">tasks need attention</p>
+            </article>
+            <article class="stat-card">
+              <span class="stat-card__icon stat-card__icon--success"><i data-lucide="circle-check"></i></span>
+              <p class="stat-card__label">Completed</p>
+              <p class="stat-card__value" id="statCompleted">0</p>
+              <p class="stat-card__meta" id="statCompletedMeta">this week</p>
+            </article>
+          </div>
+
+          <!-- Row: checklist + upcoming -->
+          <div class="dash-grid">
+            <article class="card span-7">
+              <div class="card__header">
+                <div>
+                  <h3 class="card__title">Today's care checklist</h3>
+                  <p class="card__subtitle" id="checklistProgress">Nothing scheduled yet</p>
+                </div>
+                <a href="#reminders" class="link-btn">All reminders <i data-lucide="arrow-right"></i></a>
+              </div>
+              <ul class="task-list" id="todayChecklist"></ul>
+            </article>
+
+            <article class="card span-5">
+              <div class="card__header">
+                <div>
+                  <h3 class="card__title">Upcoming reminders</h3>
+                  <p class="card__subtitle">The next few days at a glance</p>
+                </div>
+                <a href="#scheduler" class="link-btn">Schedule <i data-lucide="arrow-right"></i></a>
+              </div>
+              <ul class="reminder-list" id="upcomingList"></ul>
+            </article>
+          </div>
+
+          <!-- Row: chart + quick actions -->
+          <div class="dash-grid">
+            <article class="card span-8">
+              <div class="card__header">
+                <div>
+                  <h3 class="card__title">Weekly care activity</h3>
+                  <p class="card__subtitle">Completed tasks over the last 7 days</p>
+                </div>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-dot legend-dot--water"></span>Watering</span>
+                  <span class="legend-item"><span class="legend-dot legend-dot--fertilize"></span>Fertilizing</span>
+                  <span class="legend-item"><span class="legend-dot legend-dot--prune"></span>Pruning</span>
+                </div>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="weeklyChart" aria-label="Weekly care activity chart" role="img"></canvas>
+                <div class="chart-fallback" id="weeklyChartFallback" hidden>
+                  <i data-lucide="chart-no-axes-column"></i>
+                  <span>The chart needs an internet connection to load.</span>
+                </div>
+              </div>
+            </article>
+
+            <article class="card span-4">
+              <div class="card__header">
+                <div>
+                  <h3 class="card__title">Quick actions</h3>
+                  <p class="card__subtitle">Shortcuts for everyday care</p>
+                </div>
+              </div>
+              <div class="quick-actions">
+                <button class="quick-action" type="button" data-action="add-plant">
+                  <span class="quick-action__icon"><i data-lucide="sprout"></i></span>
+                  <span>
+                    <span class="quick-action__title">Add plant</span>
+                    <span class="quick-action__text">Grow your collection</span>
+                  </span>
+                </button>
+                <button class="quick-action" type="button" data-action="add-schedule">
+                  <span class="quick-action__icon quick-action__icon--water"><i data-lucide="calendar-plus"></i></span>
+                  <span>
+                    <span class="quick-action__title">New schedule</span>
+                    <span class="quick-action__text">Plan recurring care</span>
+                  </span>
+                </button>
+                <a class="quick-action" href="#history">
+                  <span class="quick-action__icon quick-action__icon--earth"><i data-lucide="history"></i></span>
+                  <span>
+                    <span class="quick-action__title">Care history</span>
+                    <span class="quick-action__text">Review past care</span>
+                  </span>
+                </a>
+                <button class="quick-action" type="button" data-action="enable-notifications">
+                  <span class="quick-action__icon quick-action__icon--sage"><i data-lucide="bell-ring"></i></span>
+                  <span>
+                    <span class="quick-action__title">Browser alerts</span>
+                    <span class="quick-action__text">Never miss a task</span>
+                  </span>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Row: collection preview + recent activity -->
+          <div class="dash-grid">
+            <article class="card span-8">
+              <div class="card__header">
+                <div>
+                  <h3 class="card__title">Your collection</h3>
+                  <p class="card__subtitle">A glimpse of the plants in your care</p>
+                </div>
+                <a href="#plants" class="link-btn">View all <i data-lucide="arrow-right"></i></a>
+              </div>
+              <div class="plant-grid plant-grid--preview" id="plantPreview"></div>
+            </article>
+
+            <article class="card span-4">
+              <div class="card__header">
+                <div>
+                  <h3 class="card__title">Recent activity</h3>
+                  <p class="card__subtitle">Your latest care moments</p>
+                </div>
+              </div>
+              <ul class="feed" id="recentActivity"></ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- =================================================
+             PAGE: MY PLANTS
+             ================================================= -->
+        <section class="page" id="page-plants" data-page="plants">
+          <div class="page-header">
+            <div>
+              <p class="eyebrow">Collection</p>
+              <h1 class="page-title">My <em>Plants</em></h1>
+              <p class="page-subtitle">Every leaf you look after, gathered in one calm place.</p>
+            </div>
+            <div class="page-header__actions">
+              <button class="btn btn--primary" type="button" data-action="add-plant"><i data-lucide="plus"></i>Add plant</button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="search-field">
+              <i data-lucide="search"></i>
+              <input class="input" type="search" id="plantSearch" placeholder="Search by name or location" autocomplete="off" aria-label="Search plants" />
+            </div>
+            <div class="chip-group" id="plantFilters">
+              <button class="filter-chip is-active" type="button" data-filter="all">All</button>
+              <button class="filter-chip" type="button" data-filter="Indoor">Indoor</button>
+              <button class="filter-chip" type="button" data-filter="Outdoor">Outdoor</button>
+              <button class="filter-chip" type="button" data-filter="Succulent">Succulent</button>
+              <button class="filter-chip" type="button" data-filter="Flowering">Flowering</button>
+              <button class="filter-chip" type="button" data-filter="Tropical">Tropical</button>
+              <button class="filter-chip" type="button" data-filter="Herb">Herb</button>
+              <button class="filter-chip" type="button" data-filter="Vegetable">Vegetable</button>
+            </div>
+            <select class="select select--compact" id="plantSort" aria-label="Sort plants">
+              <option value="name">Name A–Z</option>
+              <option value="recent">Recently added</option>
+              <option value="due">Next care due</option>
+            </select>
+          </div>
+
+          <p class="results-count" id="plantResultsCount"></p>
+          <div class="plant-grid" id="plantsGrid"></div>
+        </section>
+
+        <!-- =================================================
+             PAGE: PLANT DETAIL (opened via #plant/<id>)
+             ================================================= -->
+        <section class="page" id="page-plant" data-page="plant">
+          <a href="#plants" class="back-link"><i data-lucide="arrow-left"></i>Back to My Plants</a>
+          <div id="plantDetailContent"></div>
+        </section>
+
+        <!-- =================================================
+             PAGE: CARE SCHEDULER
+             ================================================= -->
+        <section class="page" id="page-scheduler" data-page="scheduler">
+          <div class="page-header">
+            <div>
+              <p class="eyebrow">Planning</p>
+              <h1 class="page-title">Care <em>Scheduler</em></h1>
+              <p class="page-subtitle">Create and fine-tune recurring watering, fertilizing and pruning routines.</p>
+            </div>
+            <div class="page-header__actions">
+              <button class="btn btn--primary" type="button" data-action="add-schedule"><i data-lucide="calendar-plus"></i>New schedule</button>
+            </div>
+          </div>
+
+          <div class="mini-stats">
+            <div class="mini-stat">
+              <span class="mini-stat__icon mini-stat__icon--water"><i data-lucide="droplets"></i></span>
+              <div><p class="mini-stat__value" id="schedCountWater">0</p><p class="mini-stat__label">Watering schedules</p></div>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat__icon mini-stat__icon--fertilize"><i data-lucide="flask-conical"></i></span>
+              <div><p class="mini-stat__value" id="schedCountFertilize">0</p><p class="mini-stat__label">Fertilizing schedules</p></div>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat__icon mini-stat__icon--prune"><i data-lucide="scissors"></i></span>
+              <div><p class="mini-stat__value" id="schedCountPrune">0</p><p class="mini-stat__label">Pruning schedules</p></div>
+            </div>
+          </div>
+
+          <article class="card">
+            <div class="card__header card__header--wrap">
+              <div class="tabs" id="schedulerTabs" role="tablist">
+                <button class="tab is-active" type="button" data-activity="all">All</button>
+                <button class="tab" type="button" data-activity="water"><i data-lucide="droplets"></i>Watering</button>
+                <button class="tab" type="button" data-activity="fertilize"><i data-lucide="flask-conical"></i>Fertilizing</button>
+                <button class="tab" type="button" data-activity="prune"><i data-lucide="scissors"></i>Pruning</button>
+              </div>
+              <p class="callout callout--inline"><i data-lucide="info"></i><span>Schedules are the single source of truth for all care dates.</span></p>
+            </div>
+
+            <div class="table-wrap" id="scheduleTableWrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Plant</th>
+                    <th>Activity</th>
+                    <th>Repeats</th>
+                    <th>Next due</th>
+                    <th>Status</th>
+                    <th class="ta-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="scheduleTableBody"></tbody>
+              </table>
+            </div>
+            <div id="scheduleEmpty"></div>
+          </article>
+        </section>
+
+        <!-- =================================================
+             PAGE: REMINDERS
+             ================================================= -->
+        <section class="page" id="page-reminders" data-page="reminders">
+          <div class="page-header">
+            <div>
+              <p class="eyebrow">Stay on track</p>
+              <h1 class="page-title"><em>Reminders</em></h1>
+              <p class="page-subtitle">Tick off care as you go — recurring tasks reschedule themselves automatically.</p>
+            </div>
+            <div class="page-header__actions">
+              <button class="btn btn--secondary" type="button" data-action="enable-notifications"><i data-lucide="bell-ring"></i>Enable browser alerts</button>
+            </div>
+          </div>
+
+          <div class="reminder-board">
+            <div class="reminder-column reminder-column--overdue">
+              <div class="reminder-column__head">
+                <span class="status-dot"></span>
+                <h3>Overdue</h3>
+                <span class="count-pill" id="countOverdue">0</span>
+              </div>
+              <div class="reminder-column__list" id="remindersOverdue"></div>
+            </div>
+
+            <div class="reminder-column reminder-column--today">
+              <div class="reminder-column__head">
+                <span class="status-dot"></span>
+                <h3>Due today</h3>
+                <span class="count-pill" id="countToday">0</span>
+              </div>
+              <div class="reminder-column__list" id="remindersToday"></div>
+            </div>
+
+            <div class="reminder-column reminder-column--upcoming">
+              <div class="reminder-column__head">
+                <span class="status-dot"></span>
+                <h3>Upcoming</h3>
+                <span class="count-pill" id="countUpcoming">0</span>
+              </div>
+              <div class="reminder-column__list" id="remindersUpcoming"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =================================================
+             PAGE: CARE HISTORY
+             ================================================= -->
+        <section class="page" id="page-history" data-page="history">
+          <div class="page-header">
+            <div>
+              <p class="eyebrow">Journal</p>
+              <h1 class="page-title">Care <em>History</em></h1>
+              <p class="page-subtitle">A chronological record of every completed care activity.</p>
+            </div>
+          </div>
+
+          <div class="mini-stats">
+            <div class="mini-stat">
+              <span class="mini-stat__icon mini-stat__icon--prune"><i data-lucide="list-checks"></i></span>
+              <div><p class="mini-stat__value" id="historyTotal">0</p><p class="mini-stat__label">Activities logged</p></div>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat__icon mini-stat__icon--water"><i data-lucide="calendar-days"></i></span>
+              <div><p class="mini-stat__value" id="historyMonth">0</p><p class="mini-stat__label">This month</p></div>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-stat__icon mini-stat__icon--fertilize"><i data-lucide="award"></i></span>
+              <div><p class="mini-stat__value mini-stat__value--text" id="historyTopPlant">—</p><p class="mini-stat__label">Most cared-for plant</p></div>
+            </div>
+          </div>
+
+          <article class="card">
+            <div class="card__header card__header--wrap">
+              <div>
+                <h3 class="card__title">Timeline</h3>
+                <p class="card__subtitle">Newest first</p>
+              </div>
+              <div class="filter-row">
+                <select class="select select--compact" id="historyActivity" aria-label="Filter by activity">
+                  <option value="all">All activities</option>
+                  <option value="water">Watering</option>
+                  <option value="fertilize">Fertilizing</option>
+                  <option value="prune">Pruning</option>
+                </select>
+                <select class="select select--compact" id="historyPlant" aria-label="Filter by plant">
+                  <option value="all">All plants</option>
+                </select>
+              </div>
+            </div>
+            <div class="timeline" id="historyTimeline"></div>
+          </article>
+        </section>
+
+        <!-- =================================================
+             PAGE: NOTIFICATIONS
+             ================================================= -->
+        <section class="page" id="page-notifications" data-page="notifications">
+          <div class="page-header">
+            <div>
+              <p class="eyebrow">Inbox</p>
+              <h1 class="page-title"><em>Notifications</em></h1>
+              <p class="page-subtitle">Alerts for upcoming and overdue care, all in one place.</p>
+            </div>
+            <div class="page-header__actions">
+              <button class="btn btn--secondary" type="button" id="markAllReadBtn"><i data-lucide="check-check"></i>Mark all read</button>
+              <button class="btn btn--ghost" type="button" id="clearNotifsBtn"><i data-lucide="trash-2"></i>Clear all</button>
+            </div>
+          </div>
+
+          <div class="notif-layout">
+            <article class="card">
+              <div class="card__header">
+                <div class="tabs" id="notifTabs" role="tablist">
+                  <button class="tab is-active" type="button" data-filter="all">All</button>
+                  <button class="tab" type="button" data-filter="unread">Unread</button>
+                  <button class="tab" type="button" data-filter="alert">Overdue</button>
+                  <button class="tab" type="button" data-filter="reminder">Upcoming</button>
+                </div>
+              </div>
+              <ul class="notif-list" id="notificationList"></ul>
+            </article>
+
+            <aside class="channel-list">
+              <div class="channel-card">
+                <div class="channel-card__head">
+                  <span class="channel-card__icon"><i data-lucide="inbox"></i></span>
+                  <p class="channel-card__title">In-app notifications</p>
+                  <span class="tag tag--success">Active</span>
+                </div>
+                <p class="channel-card__text">Reminders appear here and in the bell menu whenever a task is due or overdue.</p>
+              </div>
+
+              <div class="channel-card">
+                <div class="channel-card__head">
+                  <span class="channel-card__icon channel-card__icon--water"><i data-lucide="monitor-smartphone"></i></span>
+                  <p class="channel-card__title">Browser notifications</p>
+                  <span class="tag tag--muted" id="browserNotifTag">Off</span>
+                </div>
+                <p class="channel-card__text" id="browserNotifStatus">Get a system alert from your browser while PlantCare is open.</p>
+                <button class="btn btn--primary btn--sm" type="button" data-action="enable-notifications"><i data-lucide="bell-ring"></i>Enable browser alerts</button>
+              </div>
+
+              <div class="channel-card channel-card--muted">
+                <div class="channel-card__head">
+                  <span class="channel-card__icon channel-card__icon--muted"><i data-lucide="message-square"></i></span>
+                  <p class="channel-card__title">SMS reminders</p>
+                  <span class="tag tag--warning">Future scope</span>
+                </div>
+                <p class="channel-card__text">SMS is not implemented in this prototype. It would require an external messaging service, such as an SMS gateway API, and is planned as a future enhancement.</p>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- =================================================
+             PAGE: PROFILE
+             ================================================= -->
+        <section class="page" id="page-profile" data-page="profile">
+          <div class="page-header">
+            <div>
+              <p class="eyebrow">Account</p>
+              <h1 class="page-title">Your <em>Profile</em></h1>
+              <p class="page-subtitle">Manage your details and preferences.</p>
+            </div>
+          </div>
+
+          <div class="profile-layout">
+            <article class="card profile-card">
+              <div class="profile-card__cover"></div>
+              <div class="profile-card__body">
+                <span class="avatar avatar--lg avatar--sage" id="profileAvatar">—</span>
+                <h2 class="profile-card__name" id="profileName">—</h2>
+                <p class="profile-card__email" id="profileEmail"></p>
+                <p class="profile-card__since"><i data-lucide="leaf"></i><span id="profileSince">Member</span></p>
+                <div class="profile-stats">
+                  <div><p class="profile-stats__value" id="profilePlants">0</p><p class="profile-stats__label">Plants</p></div>
+                  <div><p class="profile-stats__value" id="profileSchedules">0</p><p class="profile-stats__label">Schedules</p></div>
+                  <div><p class="profile-stats__value" id="profileCompleted">0</p><p class="profile-stats__label">Completed</p></div>
+                </div>
+              </div>
+            </article>
+
+            <div class="profile-main">
+              <article class="card">
+                <div class="card__header">
+                  <div>
+                    <h3 class="card__title">Personal details</h3>
+                    <p class="card__subtitle">Shown across your PlantCare workspace</p>
+                  </div>
+                </div>
+                <form id="profileForm" novalidate>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label class="label" for="profileNameInput">Full name <span class="req">*</span></label>
+                      <input class="input" type="text" id="profileNameInput" maxlength="60" autocomplete="name" />
+                      <small class="field-error" data-error-for="profileNameInput"></small>
+                    </div>
+                    <div class="field">
+                      <label class="label" for="profileEmailInput">Email</label>
+                      <input class="input" type="email" id="profileEmailInput" readonly />
+                      <small class="field-hint">Email is your login ID and cannot be changed.</small>
+                    </div>
+                    <div class="field full">
+                      <label class="label" for="profileLocationInput">City / region <span class="label-hint">(optional)</span></label>
+                      <input class="input" type="text" id="profileLocationInput" maxlength="60" placeholder="e.g. Pune, Maharashtra" />
+                    </div>
+                  </div>
+                  <div class="form-actions">
+                    <button class="btn btn--primary" type="submit"><i data-lucide="check"></i>Save changes</button>
+                  </div>
+                </form>
+              </article>
+
+              <article class="card">
+                <div class="card__header">
+                  <div>
+                    <h3 class="card__title">Preferences &amp; data</h3>
+                    <p class="card__subtitle">Notifications and session controls</p>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div>
+                    <p class="settings-row__title">Browser notifications</p>
+                    <p class="settings-row__text" id="profileNotifStatus">Not enabled</p>
+                  </div>
+                  <button class="btn btn--secondary btn--sm" type="button" data-action="enable-notifications">Enable</button>
+                </div>
+                <div class="settings-row">
+                  <div>
+                    <p class="settings-row__title">Reset demo data</p>
+                    <p class="settings-row__text">Restore the sample plants and schedules for your account.</p>
+                  </div>
+                  <button class="btn btn--danger-soft btn--sm" type="button" id="resetDemoBtn"><i data-lucide="rotate-ccw"></i>Reset</button>
+                </div>
+                <div class="settings-row">
+                  <div>
+                    <p class="settings-row__title">Log out</p>
+                    <p class="settings-row__text">End your session on this browser.</p>
+                  </div>
+                  <button class="btn btn--secondary btn--sm" type="button" id="profileLogoutBtn"><i data-lucide="log-out"></i>Log out</button>
+                </div>
+              </article>
+
+              <p class="callout callout--warning">
+                <i data-lucide="shield-alert"></i>
+                <span><strong>Prototype authentication.</strong> Accounts are stored in this browser's LocalStorage with hashed passwords. This is suitable for demonstration only and is not production-grade security.</span>
+              </p>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- =======================================================
+       MODAL: ADD / EDIT PLANT
+       ======================================================= -->
+  <div class="modal" id="plantModal" aria-hidden="true">
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="plantModalTitle">
+      <div class="modal__header">
+        <div>
+          <h2 class="modal__title" id="plantModalTitle">Add a new plant</h2>
+          <p class="modal__subtitle" id="plantModalSubtitle">Give your plant a home in your collection.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+
+      <form id="plantForm" class="modal__form" novalidate>
+        <div class="modal__body">
+          <input type="hidden" id="plantId" />
+
+          <!-- Image -->
+          <div class="dropzone" id="plantImageDropzone">
+            <div class="dropzone__preview" id="plantImagePreview">
+              <i data-lucide="image-plus"></i>
+              <button class="dropzone__remove" type="button" id="plantImageRemove" aria-label="Remove image" hidden><i data-lucide="x"></i></button>
+            </div>
+            <div>
+              <p class="dropzone__title">Plant photo</p>
+              <p class="dropzone__text">Drag an image here or upload one. Photos are compressed automatically.</p>
+              <div class="dropzone__actions">
+                <label class="btn btn--secondary btn--xs" for="plantImageInput"><i data-lucide="upload"></i>Upload photo</label>
+                <input class="file-input-hidden" type="file" id="plantImageInput" accept="image/*" />
+              </div>
+              <p class="field-hint dropzone__hint">Or choose from the library:</p>
+              <div class="preset-grid" id="presetImages"></div>
+            </div>
+          </div>
+          <small class="field-error" data-error-for="plantImageInput"></small>
+
+          <!-- Details -->
+          <div class="form-section">
+            <p class="form-section__title">Details</p>
+            <div class="form-grid">
+              <div class="field">
+                <label class="label" for="plantName">Plant name <span class="req">*</span></label>
+                <input class="input" type="text" id="plantName" maxlength="50" placeholder="e.g. Monstera Deliciosa" />
+                <small class="field-error" data-error-for="plantName"></small>
+              </div>
+              <div class="field">
+                <label class="label" for="plantCategory">Category <span class="req">*</span></label>
+                <select class="select" id="plantCategory">
+                  <option value="">Select a category</option>
+                  <option value="Indoor">Indoor</option>
+                  <option value="Outdoor">Outdoor</option>
+                  <option value="Succulent">Succulent</option>
+                  <option value="Flowering">Flowering</option>
+                  <option value="Tropical">Tropical</option>
+                  <option value="Herb">Herb</option>
+                  <option value="Vegetable">Vegetable</option>
+                </select>
+                <small class="field-error" data-error-for="plantCategory"></small>
+              </div>
+              <div class="field">
+                <label class="label" for="plantLocation">Location <span class="req">*</span></label>
+                <input class="input" type="text" id="plantLocation" maxlength="50" placeholder="e.g. Living room window" />
+                <small class="field-error" data-error-for="plantLocation"></small>
+              </div>
+              <div class="field">
+                <label class="label" for="plantDate">Planting date <span class="req">*</span></label>
+                <input class="input" type="date" id="plantDate" />
+                <small class="field-error" data-error-for="plantDate"></small>
+              </div>
+              <div class="field full">
+                <label class="label" for="plantNotes">Notes <span class="label-hint">(optional)</span></label>
+                <textarea class="textarea" id="plantNotes" maxlength="400" placeholder="Light preferences, soil mix, anything worth remembering…"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- Initial care schedules (create mode only) -->
+          <div class="form-section" id="plantCareSection">
+            <p class="form-section__title">Initial care schedule</p>
+            <div class="care-config">
+              <div class="care-row" data-care="water">
+                <span class="care-row__icon care-row__icon--water"><i data-lucide="droplets"></i></span>
+                <div>
+                  <p class="care-row__title">Watering</p>
+                  <p class="care-row__text">Repeats every</p>
+                </div>
+                <div class="care-row__controls">
+                  <div class="input-affix">
+                    <input class="input" type="number" id="careWaterEvery" min="1" max="365" value="7" aria-label="Watering interval in days" />
+                    <span>days</span>
+                  </div>
+                  <label class="switch" title="Enable watering schedule">
+                    <input type="checkbox" id="careWaterEnabled" checked />
+                    <span class="switch__track"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="care-row" data-care="fertilize">
+                <span class="care-row__icon care-row__icon--fertilize"><i data-lucide="flask-conical"></i></span>
+                <div>
+                  <p class="care-row__title">Fertilizing</p>
+                  <p class="care-row__text">Repeats every</p>
+                </div>
+                <div class="care-row__controls">
+                  <div class="input-affix">
+                    <input class="input" type="number" id="careFertilizeEvery" min="1" max="365" value="30" aria-label="Fertilizing interval in days" />
+                    <span>days</span>
+                  </div>
+                  <label class="switch" title="Enable fertilizing schedule">
+                    <input type="checkbox" id="careFertilizeEnabled" checked />
+                    <span class="switch__track"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="care-row" data-care="prune">
+                <span class="care-row__icon care-row__icon--prune"><i data-lucide="scissors"></i></span>
+                <div>
+                  <p class="care-row__title">Pruning</p>
+                  <p class="care-row__text">Repeats every</p>
+                </div>
+                <div class="care-row__controls">
+                  <div class="input-affix">
+                    <input class="input" type="number" id="carePruneEvery" min="1" max="365" value="60" aria-label="Pruning interval in days" />
+                    <span>days</span>
+                  </div>
+                  <label class="switch" title="Enable pruning schedule">
+                    <input type="checkbox" id="carePruneEnabled" />
+                    <span class="switch__track"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <small class="field-error" data-error-for="careConfig"></small>
+          </div>
+
+          <p class="callout" id="plantCareEditNote" hidden>
+            <i data-lucide="info"></i>
+            <span>Care schedules for this plant are managed in the <strong>Care Scheduler</strong>.</span>
+          </p>
+        </div>
+
+        <div class="modal__footer">
+          <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn--primary" type="submit" id="plantSubmitBtn"><i data-lucide="check"></i>Save plant</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =======================================================
+       MODAL: ADD / EDIT SCHEDULE
+       ======================================================= -->
+  <div class="modal" id="scheduleModal" aria-hidden="true">
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__dialog modal__dialog--md" role="dialog" aria-modal="true" aria-labelledby="scheduleModalTitle">
+      <div class="modal__header">
+        <div>
+          <h2 class="modal__title" id="scheduleModalTitle">New care schedule</h2>
+          <p class="modal__subtitle">Set a routine and PlantCare will remind you.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+
+      <form id="scheduleForm" class="modal__form" novalidate>
+        <div class="modal__body">
+          <input type="hidden" id="scheduleId" />
+
+          <div class="field">
+            <label class="label" for="schedulePlant">Plant <span class="req">*</span></label>
+            <select class="select" id="schedulePlant">
+              <option value="">Select a plant</option>
+            </select>
+            <small class="field-error" data-error-for="schedulePlant"></small>
+          </div>
+
+          <div class="field field--spaced">
+            <span class="label">Activity <span class="req">*</span></span>
+            <div class="segmented" role="radiogroup" aria-label="Activity">
+              <label class="segmented__option segmented__option--water">
+                <input type="radio" name="scheduleActivity" value="water" checked />
+                <span><i data-lucide="droplets"></i>Watering</span>
+              </label>
+              <label class="segmented__option segmented__option--fertilize">
+                <input type="radio" name="scheduleActivity" value="fertilize" />
+                <span><i data-lucide="flask-conical"></i>Fertilizing</span>
+              </label>
+              <label class="segmented__option segmented__option--prune">
+                <input type="radio" name="scheduleActivity" value="prune" />
+                <span><i data-lucide="scissors"></i>Pruning</span>
+              </label>
+            </div>
+            <small class="field-error" data-error-for="scheduleActivity"></small>
+          </div>
+
+          <div class="form-grid field--spaced">
+            <div class="field">
+              <label class="label" for="scheduleDue">Next due date <span class="req">*</span></label>
+              <input class="input" type="date" id="scheduleDue" />
+              <small class="field-error" data-error-for="scheduleDue"></small>
+            </div>
+            <div class="field">
+              <label class="label" for="scheduleInterval">Repeat every <span class="req">*</span></label>
+              <div class="input-affix">
+                <input class="input" type="number" id="scheduleInterval" min="1" max="365" value="7" />
+                <span>days</span>
+              </div>
+              <small class="field-error" data-error-for="scheduleInterval"></small>
+            </div>
+          </div>
+
+          <div class="settings-row settings-row--boxed">
+            <div>
+              <p class="settings-row__title">Recurring task</p>
+              <p class="settings-row__text">When completed, the next due date is calculated automatically.</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="scheduleRecurring" checked />
+              <span class="switch__track"></span>
+            </label>
+          </div>
+
+          <div class="field field--spaced">
+            <label class="label" for="scheduleNotes">Notes <span class="label-hint">(optional)</span></label>
+            <textarea class="textarea" id="scheduleNotes" maxlength="200" placeholder="e.g. Use rainwater, half-strength fertilizer…"></textarea>
+          </div>
+        </div>
+
+        <div class="modal__footer">
+          <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn--primary" type="submit" id="scheduleSubmitBtn"><i data-lucide="check"></i>Save schedule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =======================================================
+       MODAL: CONFIRM
+       ======================================================= -->
+  <div class="modal" id="confirmModal" aria-hidden="true">
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__dialog modal__dialog--sm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="modal__body modal__body--center">
+        <span class="confirm-icon"><i data-lucide="triangle-alert"></i></span>
+        <h2 class="modal__title" id="confirmTitle">Are you sure?</h2>
+        <p class="modal__subtitle" id="confirmMessage">This action cannot be undone.</p>
+      </div>
+      <div class="modal__footer modal__footer--center">
+        <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+        <button class="btn btn--danger" type="button" id="confirmOk">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toasts -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- =======================================================
+       SCRIPTS (deferred → run in order after HTML is parsed)
+       ======================================================= -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="https://unpkg.com/lucide@latest" defer></script>
+
+  <script src="js/storage.js" defer></script>
+  <script src="js/auth.js" defer></script>
+  <script src="js/notifications.js" defer></script>
+  <script src="js/plants.js" defer></script>
+  <script src="js/scheduler.js" defer></script>
+  <script src="js/reminders.js" defer></script>
+  <script src="js/history.js" defer></script>
+  <script src="js/dashboard.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
