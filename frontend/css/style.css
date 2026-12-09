@@ -2473,3 +2473,21 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
     scroll-behavior: auto !important;
   }
 }
+
+/* TEMPORARY FIX: stop visual flickering */
+html,
+body,
+#app,
+.page,
+.page.is-active {
+  opacity: 1 !important;
+  filter: none !important;
+  animation: none !important;
+  transition: none !important;
+}
+
+.page.is-active > * {
+  opacity: 1 !important;
+  animation: none !important;
+  transition: none !important;
+}

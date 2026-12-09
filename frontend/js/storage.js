@@ -4,7 +4,9 @@
    every other module uses:
      • window.PlantCareUtils   – pure helpers (ids, dates, escaping, events)
      • window.PlantCareUI      – shared UI primitives (toast, modal, confirm…)
-     • window.PlantCareStorage – the ONLY code that touches localStorage
+     • window.PlantCareStorage – the ONLY code that touches localStorage,
+                                 plus debounced backend sync of plants and
+                                 schedules (POST /api/sync)
    ========================================================================== */
 (function () {
   'use strict';
@@ -428,93 +430,6 @@
   let currentUserId = null;
   const memoryFallback = {};
   const recoveries = [];
-  // Backend synchronization
-const API_BASE = "http://localhost:5050";
-
-let syncTimer = null;
-let syncInFlight = false;
-let syncQueued = false;
-let lastSyncAt = null;
-let lastSyncError = null;
-
-function syncSnapshot(data) {
-  if (!currentUserId || typeof fetch !== "function") return;
-
-  const snapshot = data || loadData();
-
-  const payload = {
-    plants: snapshot.plants.map(plant => ({
-      id: plant.id,
-      name: plant.name
-    })),
-
-    schedules: snapshot.schedules.map(schedule => ({
-      id: schedule.id,
-      plantId: schedule.plantId,
-      activity: schedule.activity,
-      nextDue: schedule.nextDue,
-      recurring: schedule.recurring,
-      intervalDays: schedule.intervalDays,
-      active: schedule.active
-    }))
-  };
-
-  if (syncTimer) clearTimeout(syncTimer);
-
-  syncTimer = setTimeout(() => {
-    syncTimer = null;
-    sendSync(payload);
-  }, 500);
-}
-
-async function sendSync(payload) {
-  if (syncInFlight) {
-    syncQueued = true;
-    return;
-  }
-
-  syncInFlight = true;
-
-  try {
-    const response = await fetch(API_BASE + "/api/sync", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(payload)
-    });
-
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.message || "Backend sync failed.");
-    }
-
-    lastSyncAt = result.lastSynced || new Date().toISOString();
-    lastSyncError = null;
-
-    console.log("[PlantCare] Backend sync successful!");
-
-  } catch (error) {
-    lastSyncError = error.message || "Backend unavailable.";
-
-    console.warn(
-      "[PlantCare] Local data saved, but backend sync failed:",
-      lastSyncError
-    );
-
-  } finally {
-    syncInFlight = false;
-
-    if (syncQueued) {
-      syncQueued = false;
-
-      if (currentUserId) {
-        syncSnapshot(loadData());
-      }
-    }
-  }
-}
 
   function storageAvailable() {
     if (available !== null) return available;
@@ -668,19 +583,15 @@ async function sendSync(payload) {
   }
 
   // All writes go through mutate(): read → change → write in one step.
+  // If plants or schedules changed, a backend sync is scheduled afterwards.
   function mutate(changeFn) {
-  const data = loadData();
-
-  const result = changeFn(data);
-
-  // Save locally first
-  writeJSON(KEYS.data(currentUserId), data);
-
-  // Then synchronize with backend
-  syncSnapshot(data);
-
-  return result;
-}
+    const data = loadData();
+    const before = syncSignature(data);
+    const result = changeFn(data);
+    writeJSON(KEYS.data(currentUserId), data);
+    if (syncSignature(data) !== before) markSyncDirty();
+    return result;
+  }
 
   /* ---- Demo data (dates are relative to today so the demo always looks live) ---- */
   function buildDemoData() {
@@ -779,6 +690,370 @@ async function sendSync(payload) {
     return { version: 1, plants, schedules, logs, notifications, meta: { seeded: true, seededAt: new Date().toISOString() } };
   }
 
+  /* ------------------------------------------------------------------------
+     4. Backend sync (plants + schedules → POST /api/sync)
+     localStorage stays the primary store. The backend receives a full
+     snapshot of the signed-in user's plants and schedules, which replaces
+     what it stored before — so deletions disappear from the backend too.
+     Payload matches the backend contract exactly (server.js keeps only
+     these fields): plants → { id, name }; schedules → { id, plantId,
+     activity, nextDue, recurring, intervalDays, active }.
+     Never sent: userId, users, passwords, emails, sessions, care history,
+     notifications, notes, locations, photos.
+     ------------------------------------------------------------------------ */
+  const SYNC_CONFIG = {
+    enabled: true,
+    endpoint: 'http://localhost:5050/api/sync',
+    debounceMs: 1500,          // group rapid changes into one request
+    timeoutMs: 10000,          // abort requests that hang
+    retryDelaysMs: [5000, 15000, 30000, 60000, 120000], // then stop until the next change / online / syncNow()
+    keepaliveMaxBytes: 60000   // browsers cap keepalive request bodies at 64 KB
+  };
+  const SYNC_STATE_KEY = PREFIX + 'sync.state';
+  // Per-tab marker: the forced initial sync runs once per tab, not on every page load.
+  // (Live Server reloads the page whenever the backend writes plantcare.json inside
+  // the watched project folder; forcing a sync on every load turned that into an
+  // endless reload → sync → reload loop.)
+  const INITIAL_SYNC_SESSION_KEY = PREFIX + 'sync.initialDone.';
+
+  const sync = {
+    status: 'idle',            // idle | scheduled | syncing | error | offline | disabled
+    timer: null,
+    retryTimer: null,
+    inFlight: null,
+    dirty: false,
+    attempts: 0,
+    nextRetryAt: null,
+    lastSuccessAt: null,
+    lastErrorAt: null,
+    lastError: null,
+    lastPayloadSummary: null,
+    requestCount: 0,
+    listenersBound: false,
+    loggedFailureStreak: false,
+    forceNext: false,          // initial sync: send even if this browser thinks the backend is current
+    controller: null           // AbortController of the in-flight request (cancelled when sync is disabled)
+  };
+
+  function sessionFlag(key, value) {
+    try {
+      if (!window.sessionStorage) return null;
+      if (value === undefined) return window.sessionStorage.getItem(key);
+      window.sessionStorage.setItem(key, value);
+    } catch (err) { /* sessionStorage blocked → fall back to change-based sync only */ }
+    return null;
+  }
+
+  function syncLog(level, message, extra) {
+    const fn = console[level] || console.log;
+    if (extra !== undefined) fn.call(console, '[PlantCare sync] ' + message, extra);
+    else fn.call(console, '[PlantCare sync] ' + message);
+  }
+
+  // FNV-1a 32-bit hash: cheap change detection for the snapshot
+  function hashString(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  }
+
+  function toSyncPlant(p) {
+    return { id: p.id, name: p.name };
+  }
+
+  function toSyncSchedule(s) {
+    return {
+      id: s.id,
+      plantId: s.plantId,
+      activity: s.activity,
+      nextDue: s.nextDue,
+      recurring: s.recurring,
+      intervalDays: s.intervalDays,
+      active: s.active
+    };
+  }
+
+  // Only the agreed contract: { plants, schedules }
+  function buildSyncPayload(data) {
+    const plantIds = new Set(data.plants.map((p) => p.id));
+    return {
+      plants: data.plants.map(toSyncPlant),
+      schedules: data.schedules.filter((s) => plantIds.has(s.plantId)).map(toSyncSchedule)
+    };
+  }
+
+  function syncSignature(data) {
+    return hashString(JSON.stringify(buildSyncPayload(data)));
+  }
+
+  function readSyncState() {
+    const s = readJSON(SYNC_STATE_KEY, null);
+    return s && typeof s === 'object' ? s : {};
+  }
+
+  function writeSyncState(state) {
+    try { writeJSON(SYNC_STATE_KEY, state); } catch (err) { /* never block on bookkeeping */ }
+  }
+
+  function syncAvailable() {
+    return SYNC_CONFIG.enabled && !!SYNC_CONFIG.endpoint && typeof window.fetch === 'function';
+  }
+
+  function currentSnapshot() {
+    if (!currentUserId) return null;
+    const payload = buildSyncPayload(loadData());
+    const json = JSON.stringify(payload);
+    return {
+      userId: currentUserId,
+      json,
+      hash: hashString(json),
+      plants: payload.plants.length,
+      schedules: payload.schedules.length,
+      bytes: json.length
+    };
+  }
+
+  // True when the backend does not yet hold this user's latest snapshot
+  function snapshotIsUnsynced(snap) {
+    if (!snap) return false;
+    const saved = readSyncState();
+    return saved.userId !== snap.userId || saved.hash !== snap.hash || saved.endpoint !== SYNC_CONFIG.endpoint;
+  }
+
+  function setSyncStatus(status) {
+    sync.status = status;
+    try { Utils.emit('sync:status', Storage.syncStatus()); } catch (err) { /* ignore */ }
+  }
+
+  function clearSyncTimers() {
+    clearTimeout(sync.timer);
+    clearTimeout(sync.retryTimer);
+    sync.timer = null;
+    sync.retryTimer = null;
+    sync.nextRetryAt = null;
+  }
+
+  function scheduleSync(delayMs) {
+    if (!syncAvailable()) { setSyncStatus('disabled'); return; }
+    clearTimeout(sync.timer);
+    sync.timer = setTimeout(() => {
+      sync.timer = null;
+      runSync('auto').catch(() => {});
+    }, typeof delayMs === 'number' ? delayMs : SYNC_CONFIG.debounceMs);
+    if (!sync.inFlight) setSyncStatus('scheduled');
+  }
+
+  // Called after every local write that may affect plants or schedules.
+  // Wrapped so sync problems can never interrupt a localStorage operation.
+  function markSyncDirty() {
+    try {
+      if (!syncAvailable() || !currentUserId) return;
+      sync.dirty = true;
+      if (sync.inFlight) return; // a follow-up sync runs when the current one finishes
+      clearTimeout(sync.retryTimer);
+      sync.retryTimer = null;
+      sync.nextRetryAt = null;
+      sync.attempts = 0;         // a new change starts a fresh retry cycle
+      scheduleSync();
+    } catch (err) {
+      syncLog('warn', 'Could not schedule sync.', err);
+    }
+  }
+
+  function isRetryable(result) {
+    if (result.kind === 'network' || result.kind === 'timeout') return true;
+    return result.status === 408 || result.status === 429 || result.status >= 500;
+  }
+
+  async function sendSnapshot(snap) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    sync.controller = controller;
+    let timedOut = false;
+    const timeout = controller ? setTimeout(() => { timedOut = true; controller.abort(); }, SYNC_CONFIG.timeoutMs) : null;
+    try {
+      const response = await window.fetch(SYNC_CONFIG.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: snap.json,
+        signal: controller ? controller.signal : undefined
+      });
+      let body = null;
+      try { body = await response.json(); } catch (err) { body = null; }
+      if (response.ok) return { ok: true, status: response.status, body };
+      const serverMessage = body && (body.error || body.message) ? (body.error || body.message) : response.statusText;
+      return { ok: false, kind: 'http', status: response.status, message: 'HTTP ' + response.status + (serverMessage ? ' — ' + serverMessage : '') };
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        if (!timedOut) return { ok: false, kind: 'cancelled', message: 'Sync cancelled' };
+        return { ok: false, kind: 'timeout', message: 'Request timed out after ' + Math.round(SYNC_CONFIG.timeoutMs / 1000) + 's' };
+      }
+      return { ok: false, kind: 'network', message: 'Backend unreachable at ' + SYNC_CONFIG.endpoint + ' (server not running, wrong port, or CORS not enabled)' };
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      if (sync.controller === controller) sync.controller = null;
+    }
+  }
+
+  async function runSync(trigger) {
+    if (!syncAvailable()) {
+      setSyncStatus('disabled');
+      return { ok: false, skipped: true, reason: 'disabled' };
+    }
+    if (sync.inFlight) {
+      // Never overlap requests: wait for the current one, then decide again.
+      sync.dirty = true;
+      await sync.inFlight.catch(() => {});
+      if (trigger !== 'manual') return { ok: true, skipped: true, reason: 'merged-into-follow-up' };
+    }
+    clearSyncTimers();
+
+    let snap = null;
+    try {
+      snap = currentSnapshot();
+    } catch (err) {
+      syncLog('warn', 'Could not read local data for sync.', err);
+      setSyncStatus('error');
+      return { ok: false, skipped: true, reason: 'read-failed' };
+    }
+    if (!snap) {
+      setSyncStatus('idle');
+      return { ok: false, skipped: true, reason: 'no-user' };
+    }
+    const force = trigger === 'manual' || sync.forceNext;
+    if (!force && !snapshotIsUnsynced(snap)) {
+      sync.dirty = false;
+      setSyncStatus('idle');
+      return { ok: true, skipped: true, reason: 'up-to-date' };
+    }
+
+    sync.dirty = false;
+    sync.requestCount += 1;
+    sync.lastPayloadSummary = { plants: snap.plants, schedules: snap.schedules, bytes: snap.bytes };
+    setSyncStatus('syncing');
+
+    const request = sendSnapshot(snap);
+    sync.inFlight = request;
+    let result;
+    try {
+      result = await request;
+    } finally {
+      sync.inFlight = null;
+    }
+
+    if (result.ok) {
+      writeSyncState({ userId: snap.userId, hash: snap.hash, endpoint: SYNC_CONFIG.endpoint, syncedAt: new Date().toISOString() });
+      sync.forceNext = false;
+      sync.attempts = 0;
+      sync.lastSuccessAt = new Date().toISOString();
+      sync.lastError = null;
+      sync.loggedFailureStreak = false;
+      syncLog('info', 'Synced ' + snap.plants + (snap.plants === 1 ? ' plant' : ' plants') + ' and ' +
+        snap.schedules + (snap.schedules === 1 ? ' schedule' : ' schedules') + ' (' + (snap.bytes / 1024).toFixed(1) + ' KB).');
+      setSyncStatus('idle');
+    } else if (result.kind === 'cancelled') {
+      syncLog('info', 'Sync cancelled (sync was disabled).');
+      setSyncStatus(syncAvailable() ? 'idle' : 'disabled');
+      return Object.assign({ trigger }, result);
+    } else {
+      sync.attempts += 1;
+      sync.lastErrorAt = new Date().toISOString();
+      sync.lastError = result.message;
+      const delays = SYNC_CONFIG.retryDelaysMs;
+      const retry = isRetryable(result) && sync.attempts <= delays.length && syncAvailable();
+      if (isRetryable(result) && !retry) {
+        syncLog('warn', 'Giving up after ' + sync.attempts + ' attempts (' + result.message + '). ' +
+          'Local data is safe; sync resumes on the next change, when the browser comes back online, or via PlantCareStorage.syncNow().');
+        setSyncStatus('error');
+      } else if (retry) {
+        const delay = delays[sync.attempts - 1];
+        sync.nextRetryAt = new Date(Date.now() + delay).toISOString();
+        clearTimeout(sync.retryTimer);
+        sync.retryTimer = setTimeout(() => {
+          sync.retryTimer = null;
+          runSync('retry').catch(() => {});
+        }, delay);
+        if (!sync.loggedFailureStreak) {
+          syncLog('warn', result.message + '. Your data is safe in this browser; retrying automatically.');
+          sync.loggedFailureStreak = true;
+        } else {
+          syncLog('warn', 'Still failing (attempt ' + sync.attempts + '). Next retry in ' + Math.round(delay / 1000) + 's.');
+        }
+        setSyncStatus(navigator.onLine === false ? 'offline' : 'error');
+      } else {
+        const hint = result.status === 413
+          ? ' The payload is too large for the server; raise the Express JSON limit (express.json({ limit: "1mb" })).'
+          : ' Not retrying until the next change or syncNow().';
+        syncLog('error', 'Sync rejected: ' + result.message + '.' + hint);
+        setSyncStatus('error');
+      }
+    }
+
+    // Changes made while the request was in flight → one follow-up sync
+    if (result.ok && syncAvailable() && (sync.dirty || snapshotIsUnsynced(safeSnapshot()))) scheduleSync();
+    return Object.assign({ trigger }, result, { plants: snap.plants, schedules: snap.schedules });
+  }
+
+  function safeSnapshot() {
+    try { return currentSnapshot(); } catch (err) { return null; }
+  }
+
+  // Best-effort delivery when the tab closes before the debounce fires
+  function flushWithKeepalive() {
+    try {
+      if (!syncAvailable() || sync.inFlight) return;
+      const snap = safeSnapshot();
+      if (!snapshotIsUnsynced(snap) || snap.bytes > SYNC_CONFIG.keepaliveMaxBytes) return;
+      clearSyncTimers();
+      window.fetch(SYNC_CONFIG.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: snap.json,
+        keepalive: true
+      }).catch(() => {});
+      // Not marked as synced: the next page load verifies and re-sends if needed.
+    } catch (err) { /* page is closing; nothing else to do */ }
+  }
+
+  // Initial sync for the signed-in user. Debounced, so it runs after
+  // ensureUserData() has written any first-time demo data.
+  function requestInitialSync() {
+    try {
+      if (!syncAvailable() || !currentUserId) return;
+      const key = INITIAL_SYNC_SESSION_KEY + currentUserId;
+      if (sessionFlag(key)) {
+        // Already done in this tab: only sync if local data differs from what was sent.
+        if (snapshotIsUnsynced(safeSnapshot())) markSyncDirty();
+        return;
+      }
+      sessionFlag(key, new Date().toISOString());
+      sync.forceNext = true;
+      sync.dirty = true;
+      if (sync.inFlight) return; // the follow-up after the current request covers it
+      clearTimeout(sync.retryTimer);
+      sync.retryTimer = null;
+      sync.nextRetryAt = null;
+      scheduleSync();
+    } catch (err) {
+      syncLog('warn', 'Could not schedule the initial sync.', err);
+    }
+  }
+
+  function bindSyncListeners() {
+    if (sync.listenersBound || typeof window.addEventListener !== 'function') return;
+    sync.listenersBound = true;
+    window.addEventListener('online', () => {
+      if (syncAvailable() && (sync.forceNext || snapshotIsUnsynced(safeSnapshot()))) {
+        syncLog('info', 'Back online — syncing now.');
+        sync.attempts = 0;
+        runSync('online').catch(() => {});
+      }
+    });
+    window.addEventListener('pagehide', flushWithKeepalive);
+  }
+
   /* ---- Public API ---- */
   const Storage = {
     KEYS,
@@ -786,6 +1061,7 @@ async function sendSync(payload) {
 
     init() {
       storageAvailable();
+      bindSyncListeners();
       return Storage;
     },
 
@@ -843,10 +1119,21 @@ async function sendSync(payload) {
 
     setSession(userId) { writeJSON(KEYS.session, { userId, createdAt: new Date().toISOString() }); },
 
-    clearSession() { rawRemove(KEYS.session); currentUserId = null; },
+    clearSession() {
+      flushWithKeepalive(); // deliver pending changes before the user context is cleared
+      clearSyncTimers();
+      sync.dirty = false;
+      rawRemove(KEYS.session);
+      currentUserId = null;
+    },
 
     /* Current user scope */
-    setCurrentUser(userId) { currentUserId = userId || null; },
+    setCurrentUser(userId) {
+      const changed = (userId || null) !== currentUserId;
+      currentUserId = userId || null;
+      // On startup or account switch: one initial sync of this user's data.
+      if (changed && currentUserId) requestInitialSync();
+    },
     getCurrentUserId() { return currentUserId; },
 
     hasData(userId) { return rawGet(KEYS.data(userId)) !== null; },
@@ -856,11 +1143,14 @@ async function sendSync(payload) {
       const opts = options || {};
       if (Storage.hasData(userId)) return false;
       writeJSON(KEYS.data(userId), opts.seed === false ? emptyData() : buildDemoData());
+      if (userId === currentUserId) markSyncDirty(); // also covered by the initial sync
       return true;
     },
 
+    // Replaces plants and schedules → always synced to the backend.
     resetDemoData() {
       writeJSON(KEYS.data(requireUser()), buildDemoData());
+      markSyncDirty();
     },
 
     getMeta() { return loadData().meta; },
@@ -1035,10 +1325,68 @@ async function sendSync(payload) {
     usageBytes() {
       const raw = currentUserId ? rawGet(KEYS.data(currentUserId)) : '';
       return raw ? raw.length * 2 : 0;
+    },
+
+    /* Backend sync */
+    // Sends the current snapshot immediately (even if unchanged). Resolves with the result.
+    syncNow() {
+      sync.attempts = 0;
+      return runSync('manual').catch((err) => {
+        syncLog('warn', 'Manual sync failed.', err);
+        return { ok: false, message: String(err && err.message ? err.message : err) };
+      });
+    },
+
+    syncStatus() {
+      let pending = false;
+      try { pending = !!sync.timer || sync.dirty || snapshotIsUnsynced(safeSnapshot()); } catch (err) { pending = false; }
+      const saved = readSyncState();
+      return {
+        enabled: syncAvailable(),
+        endpoint: SYNC_CONFIG.endpoint,
+        status: syncAvailable() ? sync.status : 'disabled',
+        pending,
+        inFlight: !!sync.inFlight,
+        attempts: sync.attempts,
+        nextRetryAt: sync.nextRetryAt,
+        lastSuccessAt: sync.lastSuccessAt || saved.syncedAt || null,
+        lastErrorAt: sync.lastErrorAt,
+        lastError: sync.lastError,
+        lastPayload: sync.lastPayloadSummary,
+        requestsThisSession: sync.requestCount
+      };
+    },
+
+    // Exactly what would be sent to the backend right now (for debugging)
+    getSyncPayload() {
+      return currentUserId ? buildSyncPayload(loadData()) : null;
+    },
+
+    // Runtime overrides, e.g. PlantCareStorage.configureSync({ enabled: false })
+    configureSync(options) {
+      const opts = options || {};
+      if (typeof opts.enabled === 'boolean') SYNC_CONFIG.enabled = opts.enabled;
+      if (typeof opts.endpoint === 'string' && opts.endpoint) SYNC_CONFIG.endpoint = opts.endpoint;
+      if (typeof opts.debounceMs === 'number' && opts.debounceMs >= 0) SYNC_CONFIG.debounceMs = opts.debounceMs;
+      if (!SYNC_CONFIG.enabled) {
+        // Stop everything: pending debounce, retry timer, and the in-flight request.
+        clearSyncTimers();
+        sync.dirty = false;
+        sync.forceNext = false;
+        if (sync.controller) { try { sync.controller.abort(); } catch (err) { /* ignore */ } }
+        setSyncStatus('disabled');
+        syncLog('info', 'Sync disabled for this page. Local data is unaffected.');
+      } else if (snapshotIsUnsynced(safeSnapshot())) {
+        markSyncDirty();
+      }
+      return Storage.syncStatus();
     }
   };
 
   window.PlantCareUtils = Utils;
   window.PlantCareUI = UI;
   window.PlantCareStorage = Storage;
+
+  // online / pagehide listeners are active as soon as storage.js loads.
+  bindSyncListeners();
 })();
